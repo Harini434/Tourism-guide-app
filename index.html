@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tourism guide app</title>
+    <!-- Load Tailwind CSS for simple styling, optimized for mobile -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .card { box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1); }
+        .input-field:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.5); }
+        .search-input:focus { border-color: #9333ea; box-shadow: 0 0 0 3px rgba(147, 51, 234, 0.5); }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 min-h-screen flex items-center justify-center p-4">
+
+    <!-- Main Application Container -->
+    <div id="app-container" class="w-full max-w-xl transition-all duration-500">
+        <div id="main-content" class="card bg-white p-6 rounded-xl shadow-2xl">
+            <h2 class="text-3xl font-extrabold text-gray-900 mb-6 text-center">
+                Tourism Guide App 
+            </h2>
+            
+            <div id="role-choice" class="space-y-4">
+                <p class="text-center text-gray-500 mb-4">Choose your role to access the portal:</p>
+                <button onclick="handleLogin('guide')" class="w-full p-4 bg-blue-600 hover:bg-blue-700 transition duration-150 rounded-xl font-bold text-xl text-white shadow-lg">
+                    I am a Guide (Add Spots & Export)
+                </button>
+                <button onclick="handleLogin('tourist')" class="w-full p-4 bg-purple-600 hover:bg-purple-700 transition duration-150 rounded-xl font-bold text-xl text-white shadow-lg">
+                    I am a Tourist (View Spots)
+                </button>
+            </div>
+
+            <!-- Dashboard/Content area, hidden until login -->
+            <div id="portal-area" class="hidden">
+                <header class="flex justify-between items-center pb-4 mb-6 border-b border-gray-200">
+                    <h2 id="portal-title" class="text-2xl font-extrabold text-gray-900 flex items-center space-x-2">
+                        <!-- Compass Icon -->
+                        <svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#9333ea" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M16 16l-3.5-3.5 3.5-3.5 3.5 3.5-3.5 3.5z"></path><path d="M12 2v20"></path><path d="M22 12H2"></path><circle cx="12" cy="12" r="10"></circle></svg>
+                        <span>Portal</span>
+                    </h2>
+                    <button onclick="handleLogout()" class="py-2 px-4 text-sm font-semibold rounded-lg bg-red-500 hover:bg-red-600 text-white transition">
+                        Log Out
+                    </button>
+                </header>
+                <main id="role-content">
+                    <!-- Role-specific content goes here -->
+                </main>
+            </div>
+        </div>
+    </div>
+
+    <div id="notification-message" class="fixed bottom-4 right-4 bg-green-500 text-white p-3 rounded-lg shadow-xl hidden"></div>
+
+    <script>
+        // --- 1. STATE (Local Storage Persistence) ---
+        let userRole = localStorage.getItem('userRole') || null;
+        let currentUserId = localStorage.getItem('localUserId') || 'local-' + Math.random().toString(36).substring(2, 9);
+        localStorage.setItem('localUserId', currentUserId); // Store unique ID
+
+        // Load tours from localStorage or start with an empty array
+        let allTours = JSON.parse(localStorage.getItem('localTours')) || []; 
+
+        // Function to save the array to localStorage
+        function saveToursLocally() {
+            localStorage.setItem('localTours', JSON.stringify(allTours));
+            // Crucial: Re-render content to update the count immediately
+            if (userRole) {
+                renderDashboard();
+            }
+        }
+
+        // Helper function for simple notification
+        function showNotification(message, bgColor) {
+            const notificationMessage = document.getElementById('notification-message');
+            notificationMessage.textContent = message;
+            notificationMessage.className = `fixed bottom-4 right-4 text-white p-3 rounded-lg shadow-xl ${bgColor}`;
+            notificationMessage.classList.remove('hidden');
+            setTimeout(() => {
+                notificationMessage.classList.add('hidden');
+            }, 3000);
+        }
+
+        // Simplified map link generation
+        async function getMapLinkFromDescription(placeName, description) {
+            const query = encodeURIComponent(placeName + " " + description);
+            return `https://www.google.com/search?q=${query}&tbm=lcl`;
+        }
+
+        // --- 2. CORE HANDLERS ---
+        
+        window.handleLogin = function(role) {
+            userRole = role;
+            localStorage.setItem('userRole', role); // Persist role across refreshes
+            document.getElementById('role-choice').classList.add('hidden');
+            document.getElementById('portal-area').classList.remove('hidden');
+            renderDashboard();
+        }
+
+        window.handleLogout = function() {
+            userRole = null;
+            localStorage.removeItem('userRole');
+            document.getElementById('portal-area').classList.add('hidden');
+            document.getElementById('role-choice').classList.remove('hidden');
+            // Reset main content in case
+            document.getElementById('main-content').classList.remove('max-w-xl');
+            document.getElementById('main-content').classList.add('max-w-lg');
+        }
+
+        // Handles the Guide submitting a new tour spot
+        window.handleTourSubmit = async function(event) {
+            event.preventDefault();
+
+            let name = document.getElementById('place-name').value.trim();
+            let description = document.getElementById('description').value.trim();
+            const publishBtn = document.getElementById('publish-btn');
+            
+            if (!name || !description) {
+                showNotification(`Error: Place Name and Description cannot be empty.`, 'bg-red-500');
+                return;
+            }
+            
+            publishBtn.textContent = 'Generating Map Link...';
+            publishBtn.disabled = true;
+
+            const mapLink = await getMapLinkFromDescription(name, description);
+
+            publishBtn.textContent = 'Saving Locally...';
+
+            try {
+                // Save document to the local array
+                const newTour = {
+                    id: Date.now().toString(), // Use timestamp as a unique ID
+                    placeName: name,
+                    description: description,
+                    mapLink: mapLink, 
+                    guideId: currentUserId,
+                    dateAdded: new Date().toISOString()
+                };
+
+                allTours.unshift(newTour); // Add to the beginning (latest first)
+                saveToursLocally(); // Save to browser storage & re-render
+
+                showNotification(`Successfully saved the spot!`, 'bg-green-500');
+
+                // Clear the form 
+                document.getElementById('tour-form').reset();
+            } catch (error) {
+                console.error("Error saving tour data locally:", error);
+                showNotification(`Error: Failed to save data. ${error.message}`, 'bg-red-500');
+            } finally {
+                publishBtn.textContent = 'Save Tour Spot ';
+                publishBtn.disabled = false;
+            }
+        }
+        
+        // CSV Download Function
+        window.downloadCSV = function() {
+            if (allTours.length === 0) {
+                showNotification("No tour data to export.", 'bg-red-500');
+                return;
+            }
+
+            // Headers for the CSV file
+            const headers = ["Place Name", "Description", "Map Link", "Date Added", "Guide ID"];
+            
+            // Map data to CSV rows, escaping inner quotes by replacing them with double quotes
+            const csvRows = allTours.map(tour => [
+                `"${tour.placeName.replace(/"/g, '""')}"`, 
+                `"${tour.description.replace(/"/g, '""')}"`,
+                tour.mapLink,
+                new Date(tour.dateAdded).toLocaleString(),
+                tour.guideId 
+            ].join(','));
+
+            // Combine headers and rows
+            const csvContent = headers.join(',') + '\n' + csvRows.join('\n');
+            
+            // Create a Blob and trigger download
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            
+            link.setAttribute('href', url);
+            link.setAttribute('download', 'tourism_tours_export.csv');
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+
+            showNotification("Tour data successfully downloaded as CSV!", 'bg-green-500');
+        }
+
+        // --- 3. VIEW RENDERING FUNCTIONS ---
+        
+        // NEW: Dedicated counter HTML block
+        function getDashboardCounterHTML() {
+            const totalPlaces = allTours.length;
+            return `
+                <div class="bg-gray-800 p-4 rounded-xl shadow-inner text-white mb-6">
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-light text-gray-300">Total Tours entered by guide</span>
+                        <span class="text-4xl font-extrabold text-yellow-400">${totalPlaces}</span>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderDashboard() {
+             document.getElementById('portal-title').textContent = userRole === 'guide' ? 'Guide Portal: Add Spots' : 'Discover the places !';
+            
+            if (userRole === 'guide') {
+                renderGuideContent();
+            } else if (userRole === 'tourist') {
+                renderTouristContent();
+            }
+        }
+
+        function renderGuideContent() {
+            document.getElementById('role-content').innerHTML = getDashboardCounterHTML() + `
+                
+                <form id="tour-form" onsubmit="handleTourSubmit(event)" class="space-y-4 mb-6">
+                    <div>
+                        <label for="place-name" class="block text-sm font-medium text-gray-700">Place Name</label>
+                        <input type="text" id="place-name" required class="input-field w-full p-3 mt-1 bg-white border border-gray-300 rounded-lg" placeholder="e.g., Mountain View Peak">
+                    </div>
+                    <div>
+                        <label for="description" class="block text-sm font-medium text-gray-700">Description</label>
+                        <textarea id="description" required rows="3" class="input-field w-full p-3 mt-1 bg-white border border-gray-300 rounded-lg" placeholder="Tell the Tourists why this spot is great."></textarea>
+                    </div>
+                    
+                    <button type="submit" id="publish-btn" class="w-full py-3 px-4 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl transition duration-150 shadow-md">
+                        Save Tour Spot 
+                    </button>
+                </form>
+
+                <div class="border-t pt-4 mt-4">
+                    
+                    <button onclick="downloadCSV()" class="w-full py-3 px-4 bg-yellow-600 hover:bg-yellow-700 text-white font-bold rounded-xl transition duration-150 flex items-center justify-center space-x-2 shadow-lg">
+                        <!-- CSV Download Icon -->
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path><path d="M10 12h4"></path><path d="M10 16h4"></path><path d="M10 20h4"></path></svg>
+                        Download All Tours (${allTours.length} Saved)
+                    </button>
+                </div>
+            `;
+        }
+
+        function renderTouristContent() {
+            document.getElementById('role-content').innerHTML = getDashboardCounterHTML() + `
+            
+                
+                <!-- SEARCH BAR -->
+                <div class="mb-6">
+                    <input type="text" id="tour-search" oninput="populateTourList()"
+                           class="search-input w-full p-3 bg-white border border-gray-300 rounded-lg shadow-sm focus:outline-none"
+                           placeholder="Search tours by Place Name...">
+                </div>
+                
+                <div id="tour-list" class="space-y-4">
+                    <!-- Tours are loaded here -->
+                </div>
+            `;
+            populateTourList();
+        }
+
+        // Filter and display tours
+        window.populateTourList = function() {
+            const listContainer = document.getElementById('tour-list');
+            if (!listContainer) return; 
+
+            const searchInput = document.getElementById('tour-search');
+            const searchQuery = searchInput ? searchInput.value.toLowerCase().trim() : '';
+            
+            // Filter the existing list in memory (latest first is default from save)
+            const filteredTours = allTours.filter(tour => 
+                searchQuery === '' || 
+                (tour.placeName && tour.placeName.toLowerCase().includes(searchQuery))
+            );
+
+            listContainer.innerHTML = '';
+
+            if (filteredTours.length === 0) {
+                listContainer.innerHTML = `
+                    <p class="text-center text-gray-500 p-8 bg-gray-50 rounded-xl border border-dashed">
+                        No tours saved yet or none match your search.
+                    </p>
+                `;
+                return;
+            }
+
+            filteredTours.forEach(tour => {
+                const date = new Date(tour.dateAdded).toLocaleString();
+                
+                listContainer.innerHTML += `
+                    <div class="bg-white p-5 rounded-xl shadow-md border-t-4 border-purple-600">
+                        <h4 class="text-xl font-bold text-gray-900 mb-1">${tour.placeName}</h4>
+                        <p class="text-sm text-gray-500 mb-3">
+                            Saved: <span class="font-medium text-gray-600">${date}</span>
+                        </p>
+                        <p class="text-gray-700 mb-4">${tour.description}</p>
+                        <a href="${tour.mapLink}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition duration-150">
+                            <!-- Map Icon -->
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mr-2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                            Search on Map
+                        </a>
+                    </div>
+                `;
+            });
+        }
+        
+        // --- 4. INITIALIZATION ---
+
+        window.onload = function() {
+            if (userRole) {
+                document.getElementById('role-choice').classList.add('hidden');
+                document.getElementById('portal-area').classList.remove('hidden');
+                renderDashboard();
+            }
+        };
+
+    </script>
+</body>
+</html>
